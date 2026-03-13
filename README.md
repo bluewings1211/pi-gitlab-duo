@@ -17,6 +17,8 @@ Provides access to GitLab Duo AI models (Claude and GPT) through GitLab's AI Gat
 
 All models support extended thinking/reasoning.
 
+The table above is the fallback list. When `GITLAB_TOKEN` is set, the extension attempts to discover the available models from your GitLab namespace. For self-managed instances, you can set `GITLAB_NAMESPACE_ID` to skip the namespace lookup.
+
 ## Installation
 
 ```bash
@@ -41,6 +43,36 @@ Set the `GITLAB_TOKEN` environment variable:
 ```bash
 export GITLAB_TOKEN=glpat-xxxxxxxxxxxxxxxxxxxx
 pi --provider gitlab-duo --model claude-sonnet-4-5-20250929
+```
+
+## Self-hosted GitLab
+
+If you use a self-managed GitLab instance, set the instance URL:
+
+```bash
+export GITLAB_URL=https://gitlab.example.com
+```
+
+If you already know your root namespace ID, you can avoid the namespace lookup by setting:
+
+```bash
+export GITLAB_NAMESPACE_ID=12345
+```
+
+## Proxy support
+
+To route GitLab API calls through a proxy, set `GITLAB_PROXY`:
+
+```bash
+export GITLAB_PROXY=socks5h://127.0.0.1:1080
+# or
+export GITLAB_PROXY=http://proxy.example.com:8080
+```
+
+If your proxy uses a self-signed certificate, you can disable TLS verification for GitLab API calls:
+
+```bash
+export GITLAB_INSECURE_SSL=1
 ```
 
 ## Usage
