@@ -7,6 +7,12 @@
  * Usage:
  *   pi -e ./packages/coding-agent/examples/extensions/custom-provider-gitlab-duo
  *   # Then /login gitlab-duo, or set GITLAB_TOKEN=glpat-...
+ *
+ * Environment variables:
+ *   GITLAB_TOKEN              — GitLab PAT (glpat-...) or OAuth access token
+ *   GITLAB_URL                — GitLab instance URL (default: https://gitlab.com)
+ *   GITLAB_AI_GATEWAY_URL     — AI Gateway URL (default: https://cloud.gitlab.com)
+ *   GITLAB_NAMESPACE_ID       — Root namespace ID for model discovery (skips API lookup)
  */
 
 import {
@@ -27,8 +33,12 @@ import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
 // Constants
 // =============================================================================
 
-const GITLAB_COM_URL = "https://gitlab.com";
-const AI_GATEWAY_URL = "https://cloud.gitlab.com";
+function stripTrailingSlash(url: string): string {
+	return url.endsWith("/") ? url.slice(0, -1) : url;
+}
+
+const GITLAB_URL = stripTrailingSlash(process.env.GITLAB_URL ?? "https://gitlab.com");
+const AI_GATEWAY_URL = stripTrailingSlash(process.env.GITLAB_AI_GATEWAY_URL ?? "https://cloud.gitlab.com");
 const ANTHROPIC_PROXY_URL = `${AI_GATEWAY_URL}/ai/v1/proxy/anthropic/`;
 const OPENAI_PROXY_URL = `${AI_GATEWAY_URL}/ai/v1/proxy/openai/v1`;
 
@@ -37,6 +47,21 @@ const OAUTH_SCOPES = ["api"];
 const REDIRECT_URI = "http://127.0.0.1:8080/callback";
 const DIRECT_ACCESS_TTL = 25 * 60 * 1000;
 const DISCOVER_TIMEOUT_MS = 10_000;
+
+// =============================================================================
+// Auth Helpers
+// =============================================================================
+
+/**
+ * Build the auth header for GitLab API calls.
+ * PAT tokens (glpat-...) use PRIVATE-TOKEN header; OAuth tokens use Authorization: Bearer.
+ */
+function buildGitLabAuthHeaders(token: string): Record<string, string> {
+	if (token.startsWith("glpat-")) {
+		return { "PRIVATE-TOKEN": token };
+	}
+	return { Authorization: `Bearer ${token}` };
+}
 
 // =============================================================================
 // Models - exported for use by tests
@@ -266,9 +291,9 @@ async function getNamespaceId(token: string, signal: AbortSignal): Promise<strin
 	if (envId) return envId;
 
 	const response = await fetch(
-		`${GITLAB_COM_URL}/api/v4/groups?min_access_level=10&top_level_only=true&per_page=1`,
+		`${GITLAB_URL}/api/v4/groups?min_access_level=10&top_level_only=true&per_page=1`,
 		{
-			headers: { Authorization: `Bearer ${token}` },
+			headers: buildGitLabAuthHeaders(token),
 			signal,
 		},
 	);
@@ -292,10 +317,10 @@ async function queryAvailableModels(token: string, namespaceId: string, signal: 
 		}
 	}`;
 
-	const response = await fetch(`${GITLAB_COM_URL}/api/graphql`, {
+	const response = await fetch(`${GITLAB_URL}/api/graphql`, {
 		method: "POST",
 		headers: {
-			Authorization: `Bearer ${token}`,
+			...buildGitLabAuthHeaders(token),
 			"Content-Type": "application/json",
 		},
 		body: JSON.stringify({ query }),
@@ -345,9 +370,9 @@ async function getDirectAccessToken(gitlabAccessToken: string): Promise<DirectAc
 		return cachedDirectAccess;
 	}
 
-	const response = await fetch(`${GITLAB_COM_URL}/api/v4/ai/third_party_agents/direct_access`, {
+	const response = await fetch(`${GITLAB_URL}/api/v4/ai/third_party_agents/direct_access`, {
 		method: "POST",
-		headers: { Authorization: `Bearer ${gitlabAccessToken}`, "Content-Type": "application/json" },
+		headers: { ...buildGitLabAuthHeaders(gitlabAccessToken), "Content-Type": "application/json" },
 		body: JSON.stringify({ feature_flags: { DuoAgentPlatformNext: true } }),
 	});
 
@@ -401,12 +426,12 @@ async function loginGitLab(callbacks: OAuthLoginCallbacks): Promise<OAuthCredent
 		state: crypto.randomUUID(),
 	});
 
-	callbacks.onAuth({ url: `${GITLAB_COM_URL}/oauth/authorize?${authParams.toString()}` });
+	callbacks.onAuth({ url: `${GITLAB_URL}/oauth/authorize?${authParams.toString()}` });
 	const callbackUrl = await callbacks.onPrompt({ message: "Paste the callback URL:" });
 	const code = new URL(callbackUrl).searchParams.get("code");
 	if (!code) throw new Error("No authorization code found in callback URL");
 
-	const tokenResponse = await fetch(`${GITLAB_COM_URL}/oauth/token`, {
+	const tokenResponse = await fetch(`${GITLAB_URL}/oauth/token`, {
 		method: "POST",
 		headers: { "Content-Type": "application/x-www-form-urlencoded" },
 		body: new URLSearchParams({
@@ -434,7 +459,7 @@ async function loginGitLab(callbacks: OAuthLoginCallbacks): Promise<OAuthCredent
 }
 
 async function refreshGitLabToken(credentials: OAuthCredentials): Promise<OAuthCredentials> {
-	const response = await fetch(`${GITLAB_COM_URL}/oauth/token`, {
+	const response = await fetch(`${GITLAB_URL}/oauth/token`, {
 		method: "POST",
 		headers: { "Content-Type": "application/x-www-form-urlencoded" },
 		body: new URLSearchParams({
