@@ -54,6 +54,8 @@ const DISCOVER_TIMEOUT_MS = 10_000;
 // Auth Helpers
 // =============================================================================
 
+const ENV_GITLAB_TOKEN = process.env.GITLAB_TOKEN;
+
 /**
  * Build the auth header for GitLab API calls.
  *
@@ -61,8 +63,7 @@ const DISCOVER_TIMEOUT_MS = 10_000;
  * Otherwise it came from the OAuth flow → Authorization: Bearer header.
  */
 function buildGitLabAuthHeaders(token: string): Record<string, string> {
-	const envToken = process.env.GITLAB_TOKEN;
-	if (envToken && token === envToken) {
+	if (ENV_GITLAB_TOKEN && token === ENV_GITLAB_TOKEN) {
 		return { "PRIVATE-TOKEN": token };
 	}
 	return { Authorization: `Bearer ${token}` };
@@ -72,12 +73,12 @@ function buildGitLabAuthHeaders(token: string): Record<string, string> {
 // Proxy — SOCKS5/HTTP(S) proxy for GitLab API calls only
 // =============================================================================
 
-// Module-level fetch wrapper; replaced by setupProxy() when HTTPS_PROXY is set.
+// Module-level fetch wrapper; replaced by setupProxy() when GITLAB_PROXY is set.
 // AI Gateway calls (via pi-ai's streamSimple*) are unaffected — they use global fetch.
 let gitlabFetch: typeof fetch = fetch;
 
 /**
- * Initialize proxy support if HTTPS_PROXY is configured.
+ * Initialize proxy support if GITLAB_PROXY is configured.
  * Supports socks5(h):// and http(s):// proxy URLs.
  */
 async function setupProxy(): Promise<void> {
@@ -222,94 +223,36 @@ export const FALLBACK_MODELS: GitLabModel[] = [
 		refs: ["claude_haiku_4_5_20251001", "claude_haiku_4_5_vertex"],
 	},
 	// OpenAI (all use Responses API)
-	{
-		id: "gpt-5.2",
-		name: "GPT-5.2",
-		backend: "openai",
+	...[
+		{ id: "gpt-5.2", name: "GPT-5.2", refs: ["gpt_5_2"] },
+		{ id: "gpt-5.4", name: "GPT-5.4", refs: ["gpt_5_4"] },
+		{ id: "gpt-5.1-2025-11-13", name: "GPT-5.1", refs: ["gpt_5_1_2025_11_13", "gpt_5_1"] },
+		{ id: "gpt-5.2-codex", name: "GPT-5.2 Codex", refs: ["gpt_5_2_codex"] },
+		{ id: "gpt-5.3-codex", name: "GPT-5.3 Codex", refs: ["gpt_5_3_codex"] },
+		{ id: "gpt-5-codex", name: "GPT-5 Codex", refs: ["gpt_5_codex"] },
+	].map((m) => ({
+		...m,
+		backend: "openai" as const,
 		baseUrl: OPENAI_PROXY_URL,
 		reasoning: true,
-		input: ["text", "image"],
+		input: ["text", "image"] as ("text" | "image")[],
 		cost: { input: 2.5, output: 10, cacheRead: 0, cacheWrite: 0 },
 		contextWindow: 128000,
 		maxTokens: 16384,
-		refs: ["gpt_5_2"],
-	},
-	{
-		id: "gpt-5.4",
-		name: "GPT-5.4",
-		backend: "openai",
-		baseUrl: OPENAI_PROXY_URL,
-		reasoning: true,
-		input: ["text", "image"],
-		cost: { input: 2.5, output: 10, cacheRead: 0, cacheWrite: 0 },
-		contextWindow: 128000,
-		maxTokens: 16384,
-		refs: ["gpt_5_4"],
-	},
-	{
-		id: "gpt-5.1-2025-11-13",
-		name: "GPT-5.1",
-		backend: "openai",
-		baseUrl: OPENAI_PROXY_URL,
-		reasoning: true,
-		input: ["text", "image"],
-		cost: { input: 2.5, output: 10, cacheRead: 0, cacheWrite: 0 },
-		contextWindow: 128000,
-		maxTokens: 16384,
-		refs: ["gpt_5_1_2025_11_13", "gpt_5_1"],
-	},
+	})),
 	{
 		id: "gpt-5-mini-2025-08-07",
 		name: "GPT-5 Mini",
-		backend: "openai",
+		backend: "openai" as const,
 		baseUrl: OPENAI_PROXY_URL,
 		reasoning: true,
-		input: ["text", "image"],
+		input: ["text", "image"] as ("text" | "image")[],
 		cost: { input: 0.15, output: 0.6, cacheRead: 0, cacheWrite: 0 },
 		contextWindow: 128000,
 		maxTokens: 16384,
 		refs: ["gpt_5_mini_2025_08_07", "gpt_5_mini"],
 	},
-	{
-		id: "gpt-5.2-codex",
-		name: "GPT-5.2 Codex",
-		backend: "openai",
-		baseUrl: OPENAI_PROXY_URL,
-		reasoning: true,
-		input: ["text", "image"],
-		cost: { input: 2.5, output: 10, cacheRead: 0, cacheWrite: 0 },
-		contextWindow: 128000,
-		maxTokens: 16384,
-		refs: ["gpt_5_2_codex"],
-	},
-	{
-		id: "gpt-5.3-codex",
-		name: "GPT-5.3 Codex",
-		backend: "openai",
-		baseUrl: OPENAI_PROXY_URL,
-		reasoning: true,
-		input: ["text", "image"],
-		cost: { input: 2.5, output: 10, cacheRead: 0, cacheWrite: 0 },
-		contextWindow: 128000,
-		maxTokens: 16384,
-		refs: ["gpt_5_3_codex"],
-	},
-	{
-		id: "gpt-5-codex",
-		name: "GPT-5 Codex",
-		backend: "openai",
-		baseUrl: OPENAI_PROXY_URL,
-		reasoning: true,
-		input: ["text", "image"],
-		cost: { input: 2.5, output: 10, cacheRead: 0, cacheWrite: 0 },
-		contextWindow: 128000,
-		maxTokens: 16384,
-		refs: ["gpt_5_codex"],
-	},
 ];
-
-/** @deprecated Use FALLBACK_MODELS instead */
-export const MODELS = FALLBACK_MODELS;
 
 // Build ref → model lookup from FALLBACK_MODELS
 const REF_TO_MODEL = new Map<string, GitLabModel>();
@@ -616,9 +559,6 @@ function createStreamGitLabDuo(modelMap: Map<string, GitLabModel>) {
 	};
 }
 
-/** @deprecated Use createStreamGitLabDuo instead */
-export const streamGitLabDuo = createStreamGitLabDuo(new Map(FALLBACK_MODELS.map((m) => [m.id, m])));
-
 // =============================================================================
 // Extension Entry Point
 // =============================================================================
@@ -638,13 +578,14 @@ function modelsToRegistration(models: GitLabModel[]) {
 export default async function (pi: ExtensionAPI) {
 	await setupProxy();
 
-	const token = process.env.GITLAB_TOKEN;
-
 	let models = FALLBACK_MODELS;
-	if (token) {
+	if (ENV_GITLAB_TOKEN) {
 		try {
-			models = await discoverModels(token);
-		} catch {
+			models = await discoverModels(ENV_GITLAB_TOKEN);
+		} catch (err) {
+			console.warn(
+				`[gitlab-duo] Dynamic model discovery failed, using fallback list: ${err instanceof Error ? err.message : String(err)}`,
+			);
 			models = FALLBACK_MODELS;
 		}
 	}
