@@ -13,6 +13,8 @@
  *   GITLAB_URL                — GitLab instance URL (default: https://gitlab.com)
  *   GITLAB_AI_GATEWAY_URL     — AI Gateway URL (default: https://cloud.gitlab.com)
  *   GITLAB_NAMESPACE_ID       — Root namespace ID for model discovery (skips API lookup)
+ *   HTTPS_PROXY / https_proxy — Proxy for GitLab API calls (supports socks5h://, http://, https://)
+ *   GITLAB_INSECURE_SSL       — Set to "1" to skip TLS verification for GitLab API calls
  */
 
 import {
@@ -61,6 +63,66 @@ function buildGitLabAuthHeaders(token: string): Record<string, string> {
 		return { "PRIVATE-TOKEN": token };
 	}
 	return { Authorization: `Bearer ${token}` };
+}
+
+// =============================================================================
+// Proxy — SOCKS5/HTTP(S) proxy for GitLab API calls only
+// =============================================================================
+
+// Module-level fetch wrapper; replaced by setupProxy() when HTTPS_PROXY is set.
+// AI Gateway calls (via pi-ai's streamSimple*) are unaffected — they use global fetch.
+let gitlabFetch: typeof fetch = fetch;
+
+/**
+ * Initialize proxy support if HTTPS_PROXY is configured.
+ * Supports socks5(h):// and http(s):// proxy URLs.
+ */
+async function setupProxy(): Promise<void> {
+	const proxyUrl = process.env.HTTPS_PROXY || process.env.https_proxy;
+	if (!proxyUrl) return;
+
+	const insecureSsl = process.env.GITLAB_INSECURE_SSL === "1";
+
+	// eslint-disable-next-line @typescript-eslint/no-explicit-any
+	let dispatcher: any;
+
+	if (proxyUrl.startsWith("socks")) {
+		const { SocksClient } = await import("socks");
+		const { Agent, buildConnector } = await import("undici");
+
+		const parsed = new URL(proxyUrl.replace(/^socks5h:/, "socks5:"));
+		const defaultConnector = buildConnector({ rejectUnauthorized: !insecureSsl });
+
+		dispatcher = new Agent({
+			connect(opts: any, cb: any) {
+				SocksClient.createConnection({
+					proxy: {
+						host: parsed.hostname,
+						port: parseInt(parsed.port, 10),
+						type: 5,
+					},
+					command: "connect",
+					destination: {
+						host: opts.hostname!,
+						port: Number(opts.port) || 443,
+					},
+				})
+					.then(({ socket }: any) => {
+						defaultConnector({ ...opts, httpSocket: socket }, cb);
+					})
+					.catch((err: Error) => cb(err, null));
+			},
+		});
+	} else {
+		const { ProxyAgent } = await import("undici");
+		dispatcher = new ProxyAgent({
+			uri: proxyUrl,
+			requestTls: { rejectUnauthorized: !insecureSsl },
+		});
+	}
+
+	gitlabFetch = ((url: string | URL | Request, init?: RequestInit) =>
+		fetch(url, { ...init, dispatcher } as any)) as typeof fetch;
 }
 
 // =============================================================================
@@ -290,7 +352,7 @@ async function getNamespaceId(token: string, signal: AbortSignal): Promise<strin
 	const envId = process.env.GITLAB_NAMESPACE_ID;
 	if (envId) return envId;
 
-	const response = await fetch(
+	const response = await gitlabFetch(
 		`${GITLAB_URL}/api/v4/groups?min_access_level=10&top_level_only=true&per_page=1`,
 		{
 			headers: buildGitLabAuthHeaders(token),
@@ -317,7 +379,7 @@ async function queryAvailableModels(token: string, namespaceId: string, signal: 
 		}
 	}`;
 
-	const response = await fetch(`${GITLAB_URL}/api/graphql`, {
+	const response = await gitlabFetch(`${GITLAB_URL}/api/graphql`, {
 		method: "POST",
 		headers: {
 			...buildGitLabAuthHeaders(token),
@@ -370,7 +432,7 @@ async function getDirectAccessToken(gitlabAccessToken: string): Promise<DirectAc
 		return cachedDirectAccess;
 	}
 
-	const response = await fetch(`${GITLAB_URL}/api/v4/ai/third_party_agents/direct_access`, {
+	const response = await gitlabFetch(`${GITLAB_URL}/api/v4/ai/third_party_agents/direct_access`, {
 		method: "POST",
 		headers: { ...buildGitLabAuthHeaders(gitlabAccessToken), "Content-Type": "application/json" },
 		body: JSON.stringify({ feature_flags: { DuoAgentPlatformNext: true } }),
@@ -431,7 +493,7 @@ async function loginGitLab(callbacks: OAuthLoginCallbacks): Promise<OAuthCredent
 	const code = new URL(callbackUrl).searchParams.get("code");
 	if (!code) throw new Error("No authorization code found in callback URL");
 
-	const tokenResponse = await fetch(`${GITLAB_URL}/oauth/token`, {
+	const tokenResponse = await gitlabFetch(`${GITLAB_URL}/oauth/token`, {
 		method: "POST",
 		headers: { "Content-Type": "application/x-www-form-urlencoded" },
 		body: new URLSearchParams({
@@ -459,7 +521,7 @@ async function loginGitLab(callbacks: OAuthLoginCallbacks): Promise<OAuthCredent
 }
 
 async function refreshGitLabToken(credentials: OAuthCredentials): Promise<OAuthCredentials> {
-	const response = await fetch(`${GITLAB_URL}/oauth/token`, {
+	const response = await gitlabFetch(`${GITLAB_URL}/oauth/token`, {
 		method: "POST",
 		headers: { "Content-Type": "application/x-www-form-urlencoded" },
 		body: new URLSearchParams({
@@ -571,6 +633,8 @@ function modelsToRegistration(models: GitLabModel[]) {
 }
 
 export default async function (pi: ExtensionAPI) {
+	await setupProxy();
+
 	const token = process.env.GITLAB_TOKEN;
 
 	let models = FALLBACK_MODELS;
