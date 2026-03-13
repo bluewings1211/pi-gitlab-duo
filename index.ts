@@ -13,7 +13,7 @@
  *   GITLAB_URL                — GitLab instance URL (default: https://gitlab.com)
  *   GITLAB_AI_GATEWAY_URL     — AI Gateway URL (default: https://cloud.gitlab.com)
  *   GITLAB_NAMESPACE_ID       — Root namespace ID for model discovery (skips API lookup)
- *   HTTPS_PROXY / https_proxy — Proxy for GitLab API calls (supports socks5h://, http://, https://)
+ *   GITLAB_PROXY              — Proxy for GitLab API calls (supports socks5h://, http://, https://)
  *   GITLAB_INSECURE_SSL       — Set to "1" to skip TLS verification for GitLab API calls
  */
 
@@ -78,7 +78,7 @@ let gitlabFetch: typeof fetch = fetch;
  * Supports socks5(h):// and http(s):// proxy URLs.
  */
 async function setupProxy(): Promise<void> {
-	const proxyUrl = process.env.HTTPS_PROXY || process.env.https_proxy;
+	const proxyUrl = process.env.GITLAB_PROXY;
 	if (!proxyUrl) return;
 
 	const insecureSsl = process.env.GITLAB_INSECURE_SSL === "1";
