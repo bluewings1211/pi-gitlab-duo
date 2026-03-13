@@ -36,6 +36,7 @@ const BUNDLED_CLIENT_ID = "da4edff2e6ebd2bc3208611e2768bc1c1dd7be791dc5ff26ca34c
 const OAUTH_SCOPES = ["api"];
 const REDIRECT_URI = "http://127.0.0.1:8080/callback";
 const DIRECT_ACCESS_TTL = 25 * 60 * 1000;
+const DISCOVER_TIMEOUT_MS = 10_000;
 
 // =============================================================================
 // Models - exported for use by tests
@@ -53,10 +54,47 @@ interface GitLabModel {
 	cost: { input: number; output: number; cacheRead: number; cacheWrite: number };
 	contextWindow: number;
 	maxTokens: number;
+	refs: string[];
 }
 
-export const MODELS: GitLabModel[] = [
+export const FALLBACK_MODELS: GitLabModel[] = [
 	// Anthropic
+	{
+		id: "claude-opus-4-6",
+		name: "Claude Opus 4.6",
+		backend: "anthropic",
+		baseUrl: ANTHROPIC_PROXY_URL,
+		reasoning: true,
+		input: ["text", "image"],
+		cost: { input: 15, output: 75, cacheRead: 1.5, cacheWrite: 18.75 },
+		contextWindow: 200000,
+		maxTokens: 32000,
+		refs: ["claude_opus_4_6_20260205", "claude_opus_4_6_vertex"],
+	},
+	{
+		id: "claude-sonnet-4-6",
+		name: "Claude Sonnet 4.6",
+		backend: "anthropic",
+		baseUrl: ANTHROPIC_PROXY_URL,
+		reasoning: true,
+		input: ["text", "image"],
+		cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+		contextWindow: 200000,
+		maxTokens: 16384,
+		refs: ["claude_sonnet_4_6", "claude_sonnet_4_6_vertex"],
+	},
+	{
+		id: "claude-sonnet-4-20250514",
+		name: "Claude Sonnet 4",
+		backend: "anthropic",
+		baseUrl: ANTHROPIC_PROXY_URL,
+		reasoning: true,
+		input: ["text", "image"],
+		cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+		contextWindow: 200000,
+		maxTokens: 16384,
+		refs: ["claude_sonnet_4_20250514", "claude_sonnet_4_20250514_vertex", "claude_sonnet_4_20250514_bedrock"],
+	},
 	{
 		id: "claude-opus-4-5-20251101",
 		name: "Claude Opus 4.5",
@@ -67,6 +105,7 @@ export const MODELS: GitLabModel[] = [
 		cost: { input: 15, output: 75, cacheRead: 1.5, cacheWrite: 18.75 },
 		contextWindow: 200000,
 		maxTokens: 32000,
+		refs: ["claude_opus_4_5_20251101", "claude_opus_4_5_vertex"],
 	},
 	{
 		id: "claude-sonnet-4-5-20250929",
@@ -78,6 +117,7 @@ export const MODELS: GitLabModel[] = [
 		cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
 		contextWindow: 200000,
 		maxTokens: 16384,
+		refs: ["claude_sonnet_4_5_20250929", "claude_sonnet_4_5_vertex"],
 	},
 	{
 		id: "claude-haiku-4-5-20251001",
@@ -89,8 +129,33 @@ export const MODELS: GitLabModel[] = [
 		cost: { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25 },
 		contextWindow: 200000,
 		maxTokens: 8192,
+		refs: ["claude_haiku_4_5_20251001", "claude_haiku_4_5_vertex"],
 	},
 	// OpenAI (all use Responses API)
+	{
+		id: "gpt-5.2",
+		name: "GPT-5.2",
+		backend: "openai",
+		baseUrl: OPENAI_PROXY_URL,
+		reasoning: true,
+		input: ["text", "image"],
+		cost: { input: 2.5, output: 10, cacheRead: 0, cacheWrite: 0 },
+		contextWindow: 128000,
+		maxTokens: 16384,
+		refs: ["gpt_5_2"],
+	},
+	{
+		id: "gpt-5.4",
+		name: "GPT-5.4",
+		backend: "openai",
+		baseUrl: OPENAI_PROXY_URL,
+		reasoning: true,
+		input: ["text", "image"],
+		cost: { input: 2.5, output: 10, cacheRead: 0, cacheWrite: 0 },
+		contextWindow: 128000,
+		maxTokens: 16384,
+		refs: ["gpt_5_4"],
+	},
 	{
 		id: "gpt-5.1-2025-11-13",
 		name: "GPT-5.1",
@@ -101,6 +166,7 @@ export const MODELS: GitLabModel[] = [
 		cost: { input: 2.5, output: 10, cacheRead: 0, cacheWrite: 0 },
 		contextWindow: 128000,
 		maxTokens: 16384,
+		refs: ["gpt_5_1_2025_11_13", "gpt_5_1"],
 	},
 	{
 		id: "gpt-5-mini-2025-08-07",
@@ -112,6 +178,31 @@ export const MODELS: GitLabModel[] = [
 		cost: { input: 0.15, output: 0.6, cacheRead: 0, cacheWrite: 0 },
 		contextWindow: 128000,
 		maxTokens: 16384,
+		refs: ["gpt_5_mini_2025_08_07", "gpt_5_mini"],
+	},
+	{
+		id: "gpt-5.2-codex",
+		name: "GPT-5.2 Codex",
+		backend: "openai",
+		baseUrl: OPENAI_PROXY_URL,
+		reasoning: true,
+		input: ["text", "image"],
+		cost: { input: 2.5, output: 10, cacheRead: 0, cacheWrite: 0 },
+		contextWindow: 128000,
+		maxTokens: 16384,
+		refs: ["gpt_5_2_codex"],
+	},
+	{
+		id: "gpt-5.3-codex",
+		name: "GPT-5.3 Codex",
+		backend: "openai",
+		baseUrl: OPENAI_PROXY_URL,
+		reasoning: true,
+		input: ["text", "image"],
+		cost: { input: 2.5, output: 10, cacheRead: 0, cacheWrite: 0 },
+		contextWindow: 128000,
+		maxTokens: 16384,
+		refs: ["gpt_5_3_codex"],
 	},
 	{
 		id: "gpt-5-codex",
@@ -123,10 +214,118 @@ export const MODELS: GitLabModel[] = [
 		cost: { input: 2.5, output: 10, cacheRead: 0, cacheWrite: 0 },
 		contextWindow: 128000,
 		maxTokens: 16384,
+		refs: ["gpt_5_codex"],
 	},
 ];
 
-const MODEL_MAP = new Map(MODELS.map((m) => [m.id, m]));
+/** @deprecated Use FALLBACK_MODELS instead */
+export const MODELS = FALLBACK_MODELS;
+
+// Build ref → model lookup from FALLBACK_MODELS
+const REF_TO_MODEL = new Map<string, GitLabModel>();
+for (const model of FALLBACK_MODELS) {
+	for (const ref of model.refs) {
+		REF_TO_MODEL.set(ref, model);
+	}
+}
+
+// =============================================================================
+// Dynamic Model Discovery
+// =============================================================================
+
+async function discoverModels(gitlabToken: string): Promise<GitLabModel[]> {
+	const controller = new AbortController();
+	const timeout = setTimeout(() => controller.abort(), DISCOVER_TIMEOUT_MS);
+
+	try {
+		const namespaceId = await getNamespaceId(gitlabToken, controller.signal);
+		const refs = await queryAvailableModels(gitlabToken, namespaceId, controller.signal);
+
+		const seen = new Set<string>();
+		const discovered: GitLabModel[] = [];
+		for (const ref of refs) {
+			const model = REF_TO_MODEL.get(ref);
+			if (model && !seen.has(model.id)) {
+				seen.add(model.id);
+				discovered.push(model);
+			}
+		}
+
+		if (discovered.length === 0) {
+			throw new Error("No known models found from dynamic discovery");
+		}
+
+		return discovered;
+	} finally {
+		clearTimeout(timeout);
+	}
+}
+
+async function getNamespaceId(token: string, signal: AbortSignal): Promise<string> {
+	const envId = process.env.GITLAB_NAMESPACE_ID;
+	if (envId) return envId;
+
+	const response = await fetch(
+		`${GITLAB_COM_URL}/api/v4/groups?min_access_level=10&top_level_only=true&per_page=1`,
+		{
+			headers: { Authorization: `Bearer ${token}` },
+			signal,
+		},
+	);
+
+	if (!response.ok) {
+		throw new Error(`Failed to fetch groups: ${response.status}`);
+	}
+
+	const groups = (await response.json()) as { id: number }[];
+	if (groups.length === 0) {
+		throw new Error("No accessible groups found");
+	}
+
+	return String(groups[0].id);
+}
+
+async function queryAvailableModels(token: string, namespaceId: string, signal: AbortSignal): Promise<string[]> {
+	const query = `query {
+		aiChatAvailableModels(rootNamespaceId: "gid://gitlab/Group/${namespaceId}") {
+			selectableModels { name ref }
+		}
+	}`;
+
+	const response = await fetch(`${GITLAB_COM_URL}/api/graphql`, {
+		method: "POST",
+		headers: {
+			Authorization: `Bearer ${token}`,
+			"Content-Type": "application/json",
+		},
+		body: JSON.stringify({ query }),
+		signal,
+	});
+
+	if (!response.ok) {
+		throw new Error(`GraphQL query failed: ${response.status}`);
+	}
+
+	const data = (await response.json()) as {
+		data?: {
+			aiChatAvailableModels?: {
+				selectableModels?: { name: string; ref: string }[];
+			};
+		};
+		errors?: { message: string }[];
+	};
+
+	if (data.errors?.length) {
+		throw new Error(`GraphQL errors: ${data.errors.map((e) => e.message).join(", ")}`);
+	}
+
+	const selectableModels = data.data?.aiChatAvailableModels?.selectableModels;
+	if (!selectableModels?.length) {
+		throw new Error("No selectable models returned");
+	}
+
+	return selectableModels.map((m) => m.ref);
+}
 
 // =============================================================================
 // Direct Access Token Cache
@@ -260,90 +459,117 @@ async function refreshGitLabToken(credentials: OAuthCredentials): Promise<OAuthC
 }
 
 // =============================================================================
-// Stream Function
+// Stream Function Factory
 // =============================================================================
 
-export function streamGitLabDuo(
-	model: Model<Api>,
-	context: Context,
-	options?: SimpleStreamOptions,
-): AssistantMessageEventStream {
-	const stream = createAssistantMessageEventStream();
+function createStreamGitLabDuo(modelMap: Map<string, GitLabModel>) {
+	return function streamGitLabDuo(
+		model: Model<Api>,
+		context: Context,
+		options?: SimpleStreamOptions,
+	): AssistantMessageEventStream {
+		const stream = createAssistantMessageEventStream();
 
-	(async () => {
-		try {
-			const gitlabAccessToken = options?.apiKey;
-			if (!gitlabAccessToken) throw new Error("No GitLab access token. Run /login gitlab-duo or set GITLAB_TOKEN");
+		(async () => {
+			try {
+				const gitlabAccessToken = options?.apiKey;
+				if (!gitlabAccessToken)
+					throw new Error("No GitLab access token. Run /login gitlab-duo or set GITLAB_TOKEN");
 
-			const cfg = MODEL_MAP.get(model.id);
-			if (!cfg) throw new Error(`Unknown model: ${model.id}`);
+				const cfg = modelMap.get(model.id);
+				if (!cfg) throw new Error(`Unknown model: ${model.id}`);
 
-			const directAccess = await getDirectAccessToken(gitlabAccessToken);
-			const modelWithBaseUrl = { ...model, baseUrl: cfg.baseUrl };
-			const headers = { ...directAccess.headers, Authorization: `Bearer ${directAccess.token}` };
-			const streamOptions = { ...options, apiKey: "gitlab-duo", headers };
+				const directAccess = await getDirectAccessToken(gitlabAccessToken);
+				const modelWithBaseUrl = { ...model, baseUrl: cfg.baseUrl };
+				const headers = { ...directAccess.headers, Authorization: `Bearer ${directAccess.token}` };
+				const streamOptions = { ...options, apiKey: "gitlab-duo", headers };
 
-			const innerStream =
-				cfg.backend === "anthropic"
-					? streamSimpleAnthropic(modelWithBaseUrl as Model<"anthropic-messages">, context, streamOptions)
-					: streamSimpleOpenAIResponses(modelWithBaseUrl as Model<"openai-responses">, context, streamOptions);
+				const innerStream =
+					cfg.backend === "anthropic"
+						? streamSimpleAnthropic(modelWithBaseUrl as Model<"anthropic-messages">, context, streamOptions)
+						: streamSimpleOpenAIResponses(
+								modelWithBaseUrl as Model<"openai-responses">,
+								context,
+								streamOptions,
+							);
 
-			for await (const event of innerStream) stream.push(event);
-			stream.end();
-		} catch (error) {
-			stream.push({
-				type: "error",
-				reason: "error",
-				error: {
-					role: "assistant",
-					content: [],
-					api: model.api,
-					provider: model.provider,
-					model: model.id,
-					usage: {
-						input: 0,
-						output: 0,
-						cacheRead: 0,
-						cacheWrite: 0,
-						totalTokens: 0,
-						cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+				for await (const event of innerStream) stream.push(event);
+				stream.end();
+			} catch (error) {
+				stream.push({
+					type: "error",
+					reason: "error",
+					error: {
+						role: "assistant",
+						content: [],
+						api: model.api,
+						provider: model.provider,
+						model: model.id,
+						usage: {
+							input: 0,
+							output: 0,
+							cacheRead: 0,
+							cacheWrite: 0,
+							totalTokens: 0,
+							cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+						},
+						stopReason: "error",
+						errorMessage: error instanceof Error ? error.message : String(error),
+						timestamp: Date.now(),
 					},
-					stopReason: "error",
-					errorMessage: error instanceof Error ? error.message : String(error),
-					timestamp: Date.now(),
-				},
-			});
-			stream.end();
-		}
-	})();
+				});
+				stream.end();
+			}
+		})();
 
-	return stream;
+		return stream;
+	};
 }
+
+/** @deprecated Use createStreamGitLabDuo instead */
+export const streamGitLabDuo = createStreamGitLabDuo(new Map(FALLBACK_MODELS.map((m) => [m.id, m])));
 
 // =============================================================================
 // Extension Entry Point
 // =============================================================================
 
-export default function (pi: ExtensionAPI) {
+function modelsToRegistration(models: GitLabModel[]) {
+	return models.map(({ id, name, reasoning, input, cost, contextWindow, maxTokens }) => ({
+		id,
+		name,
+		reasoning,
+		input,
+		cost,
+		contextWindow,
+		maxTokens,
+	}));
+}
+
+export default async function (pi: ExtensionAPI) {
+	const token = process.env.GITLAB_TOKEN;
+
+	let models = FALLBACK_MODELS;
+	if (token) {
+		try {
+			models = await discoverModels(token);
+		} catch {
+			models = FALLBACK_MODELS;
+		}
+	}
+
+	const modelMap = new Map(models.map((m) => [m.id, m]));
+
 	pi.registerProvider("gitlab-duo", {
 		baseUrl: AI_GATEWAY_URL,
 		apiKey: "GITLAB_TOKEN",
 		api: "gitlab-duo-api",
-		models: MODELS.map(({ id, name, reasoning, input, cost, contextWindow, maxTokens }) => ({
-			id,
-			name,
-			reasoning,
-			input,
-			cost,
-			contextWindow,
-			maxTokens,
-		})),
+		models: modelsToRegistration(models),
 		oauth: {
 			name: "GitLab Duo",
 			login: loginGitLab,
 			refreshToken: refreshGitLabToken,
 			getApiKey: (cred) => cred.access,
 		},
-		streamSimple: streamGitLabDuo,
+		streamSimple: createStreamGitLabDuo(modelMap),
 	});
 }
