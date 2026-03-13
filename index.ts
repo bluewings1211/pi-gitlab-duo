@@ -56,13 +56,19 @@ const DISCOVER_TIMEOUT_MS = 10_000;
 
 /**
  * Build the auth header for GitLab API calls.
- * PAT tokens (glpat-...) use PRIVATE-TOKEN header; OAuth tokens use Authorization: Bearer.
+ *
+ * Detection logic:
+ * - Tokens containing "." are treated as OAuth/JWT → Authorization: Bearer
+ * - Everything else (glpat-..., old-style PATs without prefix) → PRIVATE-TOKEN
+ *
+ * Old self-managed GitLab instances issue PATs without the glpat- prefix,
+ * so we cannot rely on prefix detection alone.
  */
 function buildGitLabAuthHeaders(token: string): Record<string, string> {
-	if (token.startsWith("glpat-")) {
-		return { "PRIVATE-TOKEN": token };
+	if (token.includes(".")) {
+		return { Authorization: `Bearer ${token}` };
 	}
-	return { Authorization: `Bearer ${token}` };
+	return { "PRIVATE-TOKEN": token };
 }
 
 // =============================================================================
